@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>DiamondPlay - Artist</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://checkout.flutterwave.com/v3.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage-compat.js"></script>
+<style>
+body{background:#000;color:#fff;font-family:Arial;text-align:center;padding:15px}
+input,select{width:90%;padding:12px;margin:8px;border-radius:10px;border:1px solid gold;background:#111;color:#fff}
+button{background:#FFD700;color:#000;padding:13px 20px;border:none;border-radius:10px;font-weight:bold;margin:8px;cursor:pointer;width:90%}
+.card{background:#111;border:1px solid #FFD700;border-radius:15px;padding:15px;margin:10px 0;text-align:left}
+h2{color:#FFD700} label{color:#FFD700;font-size:13px}
+</style>
+</head>
+<body>
+
+<h1>💎 DIAMONDPLAY</h1>
+<h2>ARTIST CREATE + KYC + UPLOAD</h2>
+
+<!-- A. ARTIST CREATE -->
+<div class="card">
+<h2>A. Create Artist Account</h2>
+<input id="stageName" placeholder="Stage Name">
+<input id="realName" placeholder="Real Full Name (as for ID)">
+<input id="email" placeholder="Email">
+<input id="phone" placeholder="Phone / WhatsApp">
+<input id="password" type="password" placeholder="Password">
+<button onclick="createArtist()">Create Artist Account</button>
+<p id="artistMsg"></p>
+</div>
+
+<!-- B. KYC -->
+<div class="card">
+<h2>B. KYC - Must Complete Before Upload</h2>
+<label>Date of Birth</label><input id="dob" type="date">
+<label>ID Type</label>
+<select id="idType"><option>National ID</option><option>Passport</option><option>Driver's License</option></select>
+<label>ID Front Photo</label><input id="idFront" type="file" accept="image/*">
+<label>ID Back Photo</label><input id="idBack" type="file" accept="image/*">
+<label>Selfie With ID</label><input id="selfie" type="file" accept="image/*">
+<label>Bank Name</label><input id="bankName" placeholder="e.g Access Bank">
+<label>Account Number</label><input id="acctNo" placeholder="Account Number">
+<label>Account Name</label><input id="acctName" placeholder="Account Name">
+<button onclick="submitKYC()">Submit KYC - Auto Verify</button>
+<p id="kycMsg"></p>
+</div>
+
+<!-- C. UPLOAD SONG -->
+<div class="card">
+<h2>C. Upload Song - $1.50 Fixed</h2>
+<input id="songTitle" placeholder="Song Title">
+<input id="cover" type="file" accept="image/*"><label>Cover Image</label>
+<input id="audio" type="file" accept="audio/*"><label>Audio MP3</label>
+<select id="genre"><option>Afrobeats</option><option>Gospel</option><option>Hip Hop</option><option>Amapiano</option><option>R&B</option></select>
+<label>Producer Receipt (Photo/PDF) - MUST</label><input id="receipt" type="file">
+<input id="producerName" placeholder="Producer Name (from receipt)">
+<label>20s Studio Video - MUST</label><input id="studioVideo" type="file" accept="video/*">
+<button onclick="uploadSong()">Upload Song - Auto Approve</button>
+<p id="uploadMsg"></p>
+</div>
+
+<!-- D. SHARE LINK + BUY -->
+<div class="card" id="songCard" style="display:none">
+<h2>D. Your Song Is LIVE!</h2>
+<p id="liveSong"></p>
+<input id="songLink" readonly>
+<button onclick="copyLink()">🔗 Copy Song Link</button>
+<button onclick="shareFB()">Share To Facebook</button>
+<button onclick="shareWA()">Share To WhatsApp</button>
+<hr>
+<p>Fan go click link → Open song page direct → Preview → Buy $1.50</p>
+<button onclick="payWithFlutterwave()">💰 Buy $1.50 - Test Pay</button>
+<p id="payMsg"></p>
+</div>
+
+<script>
+// ===== PUT YOUR KEYS HERE =====
+const firebaseConfig = {
+  apiKey: "YOUR_FIREBASE_API_KEY",
+  authDomain: "diamondplay-63554.firebaseapp.com",
+  projectId: "diamondplay-63554",
+  storageBucket: "diamondplay-63554.appspot.com",
+  appId: "YOUR_APP_ID"
+};
+const FLW_PUBLIC_KEY = "YOUR_FLUTTERWAVE_PUBLIC_KEY"; // FLWPUBK_TEST-...
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const storage = firebase.storage();
+let currentArtistId = "";
+let currentSongId = "";
+
+// A. CREATE ARTIST
+async function createArtist(){
+  const email=document.getElementById('email').value;
+  const pass=document.getElementById('password').value;
+  const stage=document.getElementById('stageName').value;
+  const real=document.getElementById('realName').value;
+  const phone=document.getElementById('phone').value;
+  if(!stage||!real||!email||!pass){alert("Fill all fields");return;}
+  try{
+    const cred=await auth.createUserWithEmailAndPassword(email,pass);
+    currentArtistId=cred.user.uid;
+    await db.collection('artists').doc(currentArtistId).set({stageName:stage,realName:real,email,phone,role:'artist',followers:0,kycStatus:'pending',createdAt:new Date()});
+    document.getElementById('artistMsg').innerText="✅ Artist Created! Now do KYC.";
+  }catch(e){alert(e.message)}
+}
+
+// B. KYC
+async function submitKYC(){
+  if(!currentArtistId){alert("Create Artist Account first");return;}
+  const bankName=document.getElementById('bankName').value;
+  const acctNo=document.getElementById('acctNo').value;
+  const acctName=document.getElementById('acctName').value;
+  if(!bankName||!acctNo||!acctName){alert("Put Bank Details - for Flutterwave Subaccount");return;}
+  if(!document.getElementById('idFront').files[0]||!document.getElementById('selfie').files[0]){alert("Upload ID + Selfie");return;}
+  // Save KYC - Auto Verified if all complete
+  await db.collection('kyc').doc(currentArtistId).set({
+    userId:currentArtistId,dob:document.getElementById('dob').value,
+    idType:document.getElementById('idType').value,
+    bank:{bankName,acctNo,acctName},status:'auto-verified',createdAt:new Date()
+  });
+  await db.collection('artists').doc(currentArtistId).update({kycStatus:'auto-verified',bankDetails:{bankName,acctNo,acctName}});
+  document.getElementById('kycMsg').innerText="✅ KYC Auto-Verified! You fit upload now.";
+}
+
+// C. UPLOAD - AUTO APPROVE
+async function uploadSong(){
+  if(!currentArtistId){alert("Create Artist + KYC first");return;}
+  const title=document.getElementById('songTitle').value;
+  const producer=document.getElementById('producerName').value;
+  const receipt=document.getElementById('receipt').files[0];
+  const video=document.getElementById('studioVideo').files[0];
+  const cover=document.getElementById('cover').files[0];
+  const audio=document.getElementById('audio').files[0];
+  // BLOCK IF NO PROOF
+  if(!title||!cover||!audio){alert("Put Title + Cover + Audio");return;}
+  if(!receipt){alert("⛔ BLOCKED: Upload Producer Receipt");return;}
+  if(!video){alert("⛔ BLOCKED: Upload 20s Studio Video");return;}
+  if(!producer){alert("Put Producer Name");return;}
+  document.getElementById('uploadMsg').innerText="Uploading... Please wait...";
+  try{
+    // In real build, upload files to Storage here. For now save record - Auto Approve
+    const docRef=await db.collection('songs').add({
+      title,artistId:currentArtistId,
+      artistName:document.getElementById('stageName').value,
+      producerName:producer,price:1.50,downloads:0,
+      copyrightOwner:document.getElementById('stageName').value,
+      status:'live',createdAt:new Date()
+    });
+    currentSongId=docRef.id;
+    // D. SHARE LINK
+    const link="https://diamondplay-63554.web.app/song/"+currentSongId;
+    document.getElementById('songCard').style.display='block';
+    document.getElementById('liveSong').innerText="🎵 "+title+" is LIVE! © "+document.getElementById('stageName').value+" 2026 • DiamondPlay Verified";
+    document.getElementById('songLink').value=link;
+    document.getElementById('uploadMsg').innerText="✅ AUTO-APPROVED! Song is LIVE!";
+    window.scrollTo(0,document.body.scrollHeight);
+  }catch(e){alert(e.message)}
+}
+
+function copyLink(){
+  const l=document.getElementById('songLink');l.select();document.execCommand('copy');
+  alert("Link Copied! Paste am for Facebook.");
+}
+function shareFB(){window.open("https://www.facebook.com/sharer/sharer.php?u="+encodeURIComponent(document.getElementById('songLink').value),"_blank");}
+function shareWA(){window.open("https://wa.me/?text="+encodeURIComponent("Listen to my new song on DiamondPlay 💎 "+document.getElementById('songLink').value),"_blank");}
+
+// E. FLUTTERWAVE SPLIT $1 / $0.50
+function payWithFlutterwave(){
+  FlutterwaveCheckout({
+    public_key: FLW_PUBLIC_KEY,
+    tx_ref: "DP-"+Date.now(),
+    amount: 1.50,
+    currency: "USD",
+    payment_options: "card,banktransfer,ussd",
+    customer:{email:document.getElementById('email').value||"fan@test.com",name:"DiamondPlay Fan"},
+    subaccounts:[{id:"ARTIST_SUBACCOUNT_ID",transaction_split_ratio:2},{id:"YOUR_MAIN_SUBACCOUNT_ID",transaction_split_ratio:1}],
+    // Note: In live, we go create artist subaccount from KYC bank automatically via backend. Ratio 2:1 = $1.00 artist, $0.50 you from $1.50
+    callback:function(data){document.getElementById('payMsg').innerText="✅ Payment Success! Ref: "+data.transaction_id+" - Download unlocked";},
+    onclose:function(){}
+  });
+}
+</script>
+</body>
+</html>
